@@ -46,6 +46,8 @@ npm run lint
 
 The production target is Cloudflare Pages at `mosi-bkchou.pages.dev`, with `mosi.bkchou.com` as the custom hostname. The Pages build command is `npm run build:pages` and the output directory is `pages-dist`.
 
+A push to `main` deploys through `.github/workflows/deploy.yml` (lint and tests, then the commands below). Run them by hand only in an emergency.
+
 ```bash
 npm run build:pages
 npm run deploy:pages
