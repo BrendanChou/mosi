@@ -44,11 +44,21 @@ npm run lint
 
 ## Deployment
 
-The production target is Cloudflare Pages at `mosi-bkchou.pages.dev`, with `mosi.bkchou.com` as the custom hostname. The Pages build command is `npm run build:pages` and the output directory is `pages-dist`.
+mosi is a Cloudflare Worker (`wrangler.jsonc`) at `mosi.bkchou.com` only; its workers.dev and
+preview addresses are off. It serves the static build in `pages-dist/` (`npm run build:pages`), and
+`/api/*` runs `cloudflare/worker.ts`, which calls the handlers in `functions/api/`. The Kalshi
+credentials are Worker secrets: `npx wrangler secret put KALSHI_API_KEY_ID` (and `KALSHI_PRIVATE_KEY`).
 
-A push to `main` deploys through `.github/workflows/deploy.yml` (lint and tests, then the commands below). Run them by hand only in an emergency.
+**Deploys are Cloudflare Workers Builds**, connected to this repository. A push to `main` builds
+and deploys; no deploy token is stored in GitHub. GitHub Actions (`.github/workflows/ci.yml`) runs
+lint and tests on pushes and pull requests.
 
-```bash
-npm run build:pages
-npm run deploy:pages
-```
+| Setting | Value |
+| --- | --- |
+| Path | `/` |
+| Build command | `npm ci && npm run lint && npm test` |
+| Deploy command | `npm run deploy` |
+
+`npm test` builds `pages-dist/`. `npm run deploy` removes the redirect config that `vinext build`
+leaves in `.wrangler/deploy/`, then runs `wrangler deploy`. By hand, in an emergency:
+`npm run build:pages && npm run deploy`.

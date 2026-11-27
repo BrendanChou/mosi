@@ -1,6 +1,18 @@
+// mosi: the static build in pages-dist/ (npm run build:pages) plus cloudflare/worker.ts for /api/*.
+// Only mosi.bkchou.com serves it; the workers.dev and preview addresses are off. The Kalshi
+// credentials are Worker secrets (KALSHI_API_KEY_ID, KALSHI_PRIVATE_KEY).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "mosi-bkchou",
-  "pages_build_output_dir": "./pages-dist",
-  "compatibility_date": "2026-08-08"
+  "name": "mosi",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-08-08",
+  "assets": {
+    "directory": "./pages-dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "mosi.bkchou.com", "custom_domain": true }]
 }
