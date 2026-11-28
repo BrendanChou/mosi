@@ -44,8 +44,8 @@ function pkcs8FromPkcs1(pkcs1: Uint8Array): Uint8Array {
   return Uint8Array.from([0x30, ...derLength(bodyLength), ...version, ...algorithm, ...octets, ...pkcs1]);
 }
 
-// Accepts the key as Kalshi issues it (PKCS#1, "BEGIN RSA PRIVATE KEY"), as PKCS#8 ("BEGIN PRIVATE
-// KEY"), or as the bare base64 body, with real or literal "\n" line breaks. Errors name the step
+// Accepts an Ed25519 or RSA key: PKCS#8 ("BEGIN PRIVATE KEY"), PKCS#1 ("BEGIN RSA PRIVATE KEY"),
+// or the bare base64 body, with real or literal "\n" line breaks. Errors name the step
 // that failed and never include key material.
 function keyBytes(pem: string): Uint8Array {
   const encoded = pem
@@ -61,11 +61,11 @@ function keyBytes(pem: string): Uint8Array {
   }
 }
 
-async function importPkcs8(bytes: Uint8Array): Promise<CryptoKey> {
+async function importPkcs8(bytes: Uint8Array, algorithm: "Ed25519" | "RSA-PSS"): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "pkcs8",
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-    { name: "RSA-PSS", hash: "SHA-256" },
+    algorithm === "Ed25519" ? { name: "Ed25519" } : { name: "RSA-PSS", hash: "SHA-256" },
     false,
     ["sign"],
   );
@@ -75,16 +75,22 @@ async function privateKeyFor(pem: string): Promise<CryptoKey> {
   if (cachedPrivateKeyPem === pem && cachedPrivateKey) return cachedPrivateKey;
 
   const bytes = keyBytes(pem);
-  let key: CryptoKey;
-  try {
-    key = await importPkcs8(bytes);
-  } catch {
+  // Kalshi's default is Ed25519 (a 48-byte PKCS#8 key); older keys are RSA, PKCS#8 or PKCS#1.
+  const attempts = [
+    () => importPkcs8(bytes, "Ed25519"),
+    () => importPkcs8(bytes, "RSA-PSS"),
+    () => importPkcs8(pkcs8FromPkcs1(bytes), "RSA-PSS"),
+  ];
+  let key: CryptoKey | undefined;
+  for (const attempt of attempts) {
     try {
-      key = await importPkcs8(pkcs8FromPkcs1(bytes));
+      key = await attempt();
+      break;
     } catch {
-      throw new Error(`Kalshi private key is invalid: not an RSA key (${bytes.length} bytes)`);
+      // Try the next key format.
     }
   }
+  if (!key) throw new Error(`Kalshi private key is invalid: not an Ed25519 or RSA key (${bytes.length} bytes)`);
   cachedPrivateKeyPem = pem;
   cachedPrivateKey = key;
   return key;
@@ -102,11 +108,9 @@ function base64(bytes: ArrayBuffer): string {
 async function signedHeaders(url: URL, env: Required<KalshiEnv>): Promise<Headers> {
   const timestamp = String(Date.now());
   const payload = new TextEncoder().encode(`${timestamp}GET${url.pathname}`);
-  const signature = await crypto.subtle.sign(
-    { name: "RSA-PSS", saltLength: 32 },
-    await privateKeyFor(env.KALSHI_PRIVATE_KEY),
-    payload,
-  );
+  const key = await privateKeyFor(env.KALSHI_PRIVATE_KEY);
+  const algorithm = key.algorithm.name === "Ed25519" ? { name: "Ed25519" } : { name: "RSA-PSS", saltLength: 32 };
+  const signature = await crypto.subtle.sign(algorithm, key, payload);
   return new Headers({
     accept: "application/json",
     "KALSHI-ACCESS-KEY": env.KALSHI_API_KEY_ID,

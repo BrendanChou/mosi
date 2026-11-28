@@ -141,3 +141,19 @@ test("accepts Kalshi's PKCS#1 key format (BEGIN RSA PRIVATE KEY)", async () => {
   const canonical = new TextEncoder().encode(`${timestamp}GET/trade-api/v2/markets`);
   assert.equal(await crypto.subtle.verify({ name: "RSA-PSS", saltLength: 32 }, publicKey, signature, canonical), true);
 });
+
+test("signs with an Ed25519 key, Kalshi's default key type", async () => {
+  const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey));
+  assert.equal(pkcs8.length, 48);
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----`;
+  let init;
+  await fetchKalshiJson(endpoint, { KALSHI_API_KEY_ID: "test-key-id", KALSHI_PRIVATE_KEY: pem }, async (_url, request) => {
+    init = request;
+    return response(200, { markets: [] });
+  });
+  const timestamp = init.headers.get("KALSHI-ACCESS-TIMESTAMP");
+  const signature = Uint8Array.from(atob(init.headers.get("KALSHI-ACCESS-SIGNATURE")), (character) => character.charCodeAt(0));
+  const canonical = new TextEncoder().encode(`${timestamp}GET/trade-api/v2/markets`);
+  assert.equal(await crypto.subtle.verify({ name: "Ed25519" }, keyPair.publicKey, signature, canonical), true);
+});
