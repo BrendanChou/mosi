@@ -1,6 +1,6 @@
 // mosi: the static build in pages-dist/ (npm run build:pages) plus cloudflare/worker.ts for /api/*.
 // Only mosi.bkchou.com serves it; the workers.dev and preview addresses are off. The Kalshi
-// credentials are Worker secrets (KALSHI_API_KEY_ID, KALSHI_PRIVATE_KEY).
+// private key is a Worker secret (KALSHI_PRIVATE_KEY).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mosi",
@@ -13,6 +13,8 @@
     "run_worker_first": ["/api/*"]
   },
   "observability": { "enabled": true },
+  // Kalshi key ID: an identifier, not a credential. The private key is the KALSHI_PRIVATE_KEY secret.
+  "vars": { "KALSHI_API_KEY_ID": "3609065b-e401-4996-8ed4-a2c08207b632" },
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "mosi.bkchou.com", "custom_domain": true }]

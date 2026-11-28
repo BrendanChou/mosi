@@ -46,8 +46,9 @@ npm run lint
 
 mosi is a Cloudflare Worker (`wrangler.jsonc`) at `mosi.bkchou.com` only; its workers.dev and
 preview addresses are off. It serves the static build in `pages-dist/` (`npm run build:pages`), and
-`/api/*` runs `cloudflare/worker.ts`, which calls the handlers in `functions/api/`. The Kalshi
-credentials are Worker secrets: `npx wrangler secret put KALSHI_API_KEY_ID` (and `KALSHI_PRIVATE_KEY`).
+`/api/*` runs `cloudflare/worker.ts`, which calls the handlers in `functions/api/`. The Kalshi key ID
+is in `wrangler.jsonc`; the private key (Ed25519 or RSA) is a Worker secret:
+`npx wrangler secret put KALSHI_PRIVATE_KEY < key-file`.
 
 **Deploys are Cloudflare Workers Builds**, connected to this repository. A push to `main` builds
 and deploys; no deploy token is stored in GitHub. GitHub Actions (`.github/workflows/ci.yml`) runs
