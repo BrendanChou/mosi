@@ -125,3 +125,19 @@ test("retries transient responses no more than three times and bounds retry-afte
   }
   assert.equal(calls, 3);
 });
+
+test("accepts Kalshi's PKCS#1 key format (BEGIN RSA PRIVATE KEY)", async () => {
+  const { createPrivateKey } = await import("node:crypto");
+  const { publicKey, env } = await signingMaterial();
+  const pkcs1 = createPrivateKey(env.KALSHI_PRIVATE_KEY).export({ type: "pkcs1", format: "pem" });
+  assert.match(pkcs1, /BEGIN RSA PRIVATE KEY/);
+  let init;
+  await fetchKalshiJson(endpoint, { ...env, KALSHI_PRIVATE_KEY: pkcs1 }, async (_url, request) => {
+    init = request;
+    return response(200, { markets: [] });
+  });
+  const timestamp = init.headers.get("KALSHI-ACCESS-TIMESTAMP");
+  const signature = Uint8Array.from(atob(init.headers.get("KALSHI-ACCESS-SIGNATURE")), (character) => character.charCodeAt(0));
+  const canonical = new TextEncoder().encode(`${timestamp}GET/trade-api/v2/markets`);
+  assert.equal(await crypto.subtle.verify({ name: "RSA-PSS", saltLength: 32 }, publicKey, signature, canonical), true);
+});

@@ -146,6 +146,7 @@ export async function loadProvider<T>(key: string, source: string, ttl: number, 
     const message = reason instanceof Error ? reason.message : "";
     const status = message.match(/:\s(\d{3})$/)?.[1];
     const note = status ? `Upstream returned HTTP ${status}.` : /timeout|aborted/i.test(message) ? "Upstream request timed out." : "Source is temporarily unavailable.";
+    console.warn(`${source} failed: ${message || String(reason)}`);
     entry.retryAt = Date.now() + 300_000;
     entry.lastErrorNote = note;
     if (entry.value !== undefined) {

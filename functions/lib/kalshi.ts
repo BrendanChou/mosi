@@ -27,41 +27,67 @@ function allowedKalshiUrl(value: string): URL {
   return url;
 }
 
-function pemBytes(pem: string): Uint8Array {
-  if (!/-----BEGIN PRIVATE KEY-----/.test(pem) || !/-----END PRIVATE KEY-----/.test(pem)) {
-    throw new Error("Kalshi private key is invalid");
-  }
+function derLength(length: number): number[] {
+  if (length < 0x80) return [length];
+  const bytes: number[] = [];
+  for (let rest = length; rest > 0; rest = Math.floor(rest / 256)) bytes.unshift(rest % 256);
+  return [0x80 | bytes.length, ...bytes];
+}
 
+// Kalshi issues PKCS#1 keys ("BEGIN RSA PRIVATE KEY"); WebCrypto imports only PKCS#8. Wrap the
+// PKCS#1 bytes in a PKCS#8 PrivateKeyInfo: version 0, the rsaEncryption algorithm, the key.
+function pkcs8FromPkcs1(pkcs1: Uint8Array): Uint8Array {
+  const version = [0x02, 0x01, 0x00];
+  const algorithm = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+  const octets = [0x04, ...derLength(pkcs1.length)];
+  const bodyLength = version.length + algorithm.length + octets.length + pkcs1.length;
+  return Uint8Array.from([0x30, ...derLength(bodyLength), ...version, ...algorithm, ...octets, ...pkcs1]);
+}
+
+// Accepts the key as Kalshi issues it (PKCS#1, "BEGIN RSA PRIVATE KEY"), as PKCS#8 ("BEGIN PRIVATE
+// KEY"), or as the bare base64 body, with real or literal "\n" line breaks. Errors name the step
+// that failed and never include key material.
+function keyBytes(pem: string): Uint8Array {
+  const encoded = pem
+    .replace(/\\n/g, "\n")
+    .replace(/-----(BEGIN|END) [A-Z ]+-----/g, "")
+    .replace(/\s/g, "");
+  if (!encoded) throw new Error("Kalshi private key is invalid: empty");
   try {
-    const encoded = pem
-      .replace(/-----BEGIN PRIVATE KEY-----/g, "")
-      .replace(/-----END PRIVATE KEY-----/g, "")
-      .replace(/\s/g, "");
     const binary = atob(encoded);
     return Uint8Array.from(binary, (character) => character.charCodeAt(0));
   } catch {
-    throw new Error("Kalshi private key is invalid");
+    throw new Error("Kalshi private key is invalid: not base64");
   }
+}
+
+async function importPkcs8(bytes: Uint8Array): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    "pkcs8",
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+    { name: "RSA-PSS", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
 }
 
 async function privateKeyFor(pem: string): Promise<CryptoKey> {
   if (cachedPrivateKeyPem === pem && cachedPrivateKey) return cachedPrivateKey;
 
+  const bytes = keyBytes(pem);
+  let key: CryptoKey;
   try {
-    const bytes = pemBytes(pem);
-    const key = await crypto.subtle.importKey(
-      "pkcs8",
-      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-      { name: "RSA-PSS", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    cachedPrivateKeyPem = pem;
-    cachedPrivateKey = key;
-    return key;
+    key = await importPkcs8(bytes);
   } catch {
-    throw new Error("Kalshi private key is invalid");
+    try {
+      key = await importPkcs8(pkcs8FromPkcs1(bytes));
+    } catch {
+      throw new Error(`Kalshi private key is invalid: not an RSA key (${bytes.length} bytes)`);
+    }
   }
+  cachedPrivateKeyPem = pem;
+  cachedPrivateKey = key;
+  return key;
 }
 
 function base64(bytes: ArrayBuffer): string {
